@@ -1,0 +1,275 @@
+{
+  "name": "TikTok Landing Page - FFmpeg FREE Version",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "morning-trigger",
+      "name": "Morning Trigger (8AM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 200]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * *"
+            }
+          ]
+        }
+      },
+      "id": "evening-trigger",
+      "name": "Evening Trigger (6PM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst hour = now.getHours();\nconst slot = hour < 12 ? 'morning' : 'evening';\n\nconst topics = [\n  'Landing Page importance',\n  'Conversion optimization',\n  'Copywriting tips',\n  'Common mistakes',\n  'Success stories'\n];\n\nconst dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);\nconst topic = topics[dayOfYear % topics.length];\n\nreturn [{ json: { slot, topic, timestamp: now.toISOString() } }];"
+      },
+      "id": "set-context",
+      "name": "Set Context & Topic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 290]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a TikTok content creator expert specializing in digital marketing and landing pages. You create viral, engaging short-form video scripts. Always write in English. Keep scripts punchy, conversational, and value-packed."
+            },
+            {
+              "role": "user",
+              "content": "=Create a 60-second TikTok video script about: {{ $json.topic }}\n\nThis is the {{ $json.slot }} post.\n\nRequirements:\n- Hook in the first 3 seconds\n- Deliver 3-4 actionable tips\n- Conversational, energetic tone\n- Exactly 130-160 words (reads in ~60 seconds)\n- End naturally before CTA\n- Return ONLY the script text, no stage directions\n\nTopics context:\n- Landing Page importance: Why every business NEEDS a great landing page\n- Conversion optimization: How to turn visitors into customers  \n- Copywriting tips: Words that make people buy\n- Common mistakes: Landing page errors killing your sales\n- Success stories: Real results from optimized landing pages"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.8,
+          "maxTokens": 400
+        }
+      },
+      "id": "generate-script",
+      "name": "Generate Script (OpenAI)",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.3,
+      "position": [720, 290]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a creative director. Return ONLY valid JSON, no markdown, no backticks."
+            },
+            {
+              "role": "user",
+              "content": "=Based on this script, generate TikTok metadata.\n\nScript:\n{{ $json.message.content }}\n\nReturn this exact JSON format (no markdown):\n{\"title\": \"max 30 chars catchy title\", \"description\": \"engaging description max 120 chars\", \"hashtags\": \"#LandingPage #Fiverr #WebDesign #ConversionRate #DigitalMarketing #CRO\"}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 200
+        }
+      },
+      "id": "generate-metadata",
+      "name": "Generate Title & Hashtags",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.3,
+      "position": [960, 290]
+    },
+    {
+      "parameters": {
+        "jsCode": "const scriptText = $('generate-script').first().json.message.content;\nconst metaRaw = $('generate-metadata').first().json.message.content;\n\nlet meta;\ntry {\n  const cleaned = metaRaw.replace(/```json|```/g, '').trim();\n  meta = JSON.parse(cleaned);\n} catch(e) {\n  meta = {\n    title: 'Landing Page Tips',\n    description: 'Boost your conversions today!',\n    hashtags: '#LandingPage #Fiverr #WebDesign #ConversionRate'\n  };\n}\n\nconst context = $('set-context').first().json;\nconst ctaText = 'Need a professional Landing Page? Contact me on Fiverr — link in bio!';\nconst fullScript = scriptText + ' ' + ctaText;\n\nreturn [{\n  json: {\n    script: scriptText,\n    fullScript: fullScript,\n    ctaText: ctaText,\n    title: meta.title,\n    description: meta.description + ' ' + meta.hashtags,\n    hashtags: meta.hashtags,\n    slot: context.slot,\n    topic: context.topic,\n    timestamp: context.timestamp,\n    fiverrUrl: 'https://www.fiverr.com/s/6YrAmjA'\n  }\n}];"
+      },
+      "id": "prepare-content",
+      "name": "Prepare Full Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 290]
+    },
+    {
+      "parameters": {
+        "url": "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "xi-api-key",
+              "value": "YOUR_ELEVENLABS_API_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "audio/mpeg"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \"{{ $json.fullScript }}\",\n  \"model_id\": \"eleven_monolingual_v1\",\n  \"voice_settings\": {\n    \"stability\": 0.5,\n    \"similarity_boost\": 0.75,\n    \"style\": 0.35,\n    \"use_speaker_boost\": true\n  }\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "generate-voice",
+      "name": "Generate AI Voice (ElevenLabs)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1440, 290]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Save audio file to disk for FFmpeg processing\nconst fs = require('fs');\nconst path = require('path');\n\nconst content = $('prepare-content').first().json;\nconst audioBinary = $input.first().binary;\n\n// Create working directory\nconst workDir = `/tmp/tiktok_${Date.now()}`;\nfs.mkdirSync(workDir, { recursive: true });\n\n// Save audio\nconst audioPath = path.join(workDir, 'voice.mp3');\nif (audioBinary && audioBinary.data) {\n  const audioBuffer = Buffer.from(audioBinary.data, 'base64');\n  fs.writeFileSync(audioPath, audioBuffer);\n}\n\n// Create subtitle file (SRT) from script\nconst words = content.script.split(' ');\nconst wordsPerSec = 2.5;\nlet srtContent = '';\nlet wordIndex = 0;\nlet subtitleIndex = 1;\nconst wordsPerChunk = 5;\n\nwhile (wordIndex < words.length) {\n  const chunk = words.slice(wordIndex, wordIndex + wordsPerChunk).join(' ');\n  const startSec = wordIndex / wordsPerSec;\n  const endSec = Math.min((wordIndex + wordsPerChunk) / wordsPerSec, words.length / wordsPerSec);\n  \n  const toSRT = (sec) => {\n    const h = Math.floor(sec / 3600).toString().padStart(2, '0');\n    const m = Math.floor((sec % 3600) / 60).toString().padStart(2, '0');\n    const s = Math.floor(sec % 60).toString().padStart(2, '0');\n    const ms = Math.floor((sec % 1) * 1000).toString().padStart(3, '0');\n    return `${h}:${m}:${s},${ms}`;\n  };\n  \n  srtContent += `${subtitleIndex}\\n${toSRT(startSec)} --> ${toSRT(endSec)}\\n${chunk}\\n\\n`;\n  wordIndex += wordsPerChunk;\n  subtitleIndex++;\n}\n\n// Add CTA subtitle at end\nconst scriptDuration = words.length / wordsPerSec;\nsrtContent += `${subtitleIndex}\\n${toSRTTime(scriptDuration)} --> ${toSRTTime(scriptDuration + 5)}\\n${content.ctaText}\\n\\n`;\n\nfunction toSRTTime(sec) {\n  const h = Math.floor(sec / 3600).toString().padStart(2, '0');\n  const m = Math.floor((sec % 3600) / 60).toString().padStart(2, '0');\n  const s = Math.floor(sec % 60).toString().padStart(2, '0');\n  const ms = Math.floor((sec % 1) * 1000).toString().padStart(3, '0');\n  return `${h}:${m}:${s},${ms}`;\n}\n\nconst srtPath = path.join(workDir, 'subtitles.srt');\nfs.writeFileSync(srtPath, srtContent);\n\n// Create FFmpeg script\nconst outputPath = path.join(workDir, 'final_video.mp4');\nconst bgColor = '1a1a2e'; // Dark blue background\nconst accentColor = '1DBF73'; // Fiverr green\nconst textColor = 'ffffff';\nconst highlightColor = 'FFD700'; // Gold\n\n// Build FFmpeg command for TikTok 9:16 vertical video\nconst ffmpegCmd = `ffmpeg -y \\\n  -f lavfi -i color=c=#${bgColor}:s=1080x1920:r=30 \\\n  -i \"${audioPath}\" \\\n  -filter_complex \"\\\n    [0:v]drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:\\\ntext='LANDING PAGE TIPS':fontcolor=#${highlightColor}:fontsize=55:x=(w-text_w)/2:y=120:enable='between(t,0,57)',\\\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:\\\ntextfile='${srtPath}':fontcolor=#${textColor}:fontsize=52:x=(w-text_w)/2:y=h/2-100:line_spacing=20:enable='between(t,0,57)',\\\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:\\\ntext='fiverr.com/s/6YrAmjA':fontcolor=#${highlightColor}:fontsize=48:x=(w-text_w)/2:y=h-300:enable='between(t,57,65)',\\\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:\\\ntext='Need a Pro Landing Page?':fontcolor=#${textColor}:fontsize=58:x=(w-text_w)/2:y=h/2-60:enable='between(t,57,65)',\\\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:\\\ntext='Contact me on Fiverr':fontcolor=#${accentColor}:fontsize=52:x=(w-text_w)/2:y=h/2+40:enable='between(t,57,65)',\\\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:\\\ntext='Link in Bio':fontcolor=#${highlightColor}:fontsize=48:x=(w-text_w)/2:y=h/2+120:enable='between(t,57,65)',\\\n    drawbox=x=0:y=0:w=iw:h=ih:color=#${accentColor}@0.15:t=fill:enable='between(t,57,65)'\\\n    [vout] \\\n  \" \\\n  -map \"[vout]\" -map 1:a \\\n  -c:v libx264 -preset fast -crf 23 \\\n  -c:a aac -b:a 192k \\\n  -t 65 \\\n  -pix_fmt yuv420p \\\n  \"${outputPath}\"`;\n\nconst scriptPath = path.join(workDir, 'generate.sh');\nfs.writeFileSync(scriptPath, ffmpegCmd, { mode: 0o755 });\n\nreturn [{\n  json: {\n    workDir,\n    audioPath,\n    srtPath,\n    outputPath,\n    scriptPath,\n    ffmpegCmd,\n    title: content.title,\n    description: content.description,\n    script: content.script,\n    slot: content.slot,\n    topic: content.topic,\n    fiverrUrl: content.fiverrUrl\n  }\n}];"
+      },
+      "id": "prepare-ffmpeg",
+      "name": "Prepare FFmpeg Files",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1680, 290]
+    },
+    {
+      "parameters": {
+        "command": "=#!/bin/bash\nset -e\n\nWORK_DIR=\"{{ $json.workDir }}\"\nOUTPUT=\"{{ $json.outputPath }}\"\nAUDIO=\"{{ $json.audioPath }}\"\n\n# Install ffmpeg if not present\nif ! command -v ffmpeg &> /dev/null; then\n  apt-get update -q && apt-get install -y -q ffmpeg fonts-dejavu\nfi\n\n# Get audio duration\nDURATION=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 \"$AUDIO\" 2>/dev/null || echo \"60\")\nDURATION=$(echo \"$DURATION + 6\" | bc)\n\necho \"Audio duration: $DURATION seconds\"\n\n# Generate video with FFmpeg\nffmpeg -y \\\n  -f lavfi -i color=c=#1a1a2e:s=1080x1920:r=30:d=$DURATION \\\n  -i \"$AUDIO\" \\\n  -filter_complex \"\n    [0:v]\n    drawbox=x=0:y=0:w=iw:h=80:color=#1DBF73@1:t=fill,\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='🚀 LANDING PAGE TIPS':fontcolor=white:fontsize=40:x=(w-text_w)/2:y=20,\n    drawbox=x=40:y=100:w=iw-80:h=ih-280:color=#ffffff@0.05:t=fill,\n    subtitles='$WORK_DIR/subtitles.srt':force_style='FontName=DejaVu Sans Bold,FontSize=22,PrimaryColour=&Hffffff&,OutlineColour=&H000000&,BorderStyle=3,Outline=2,Shadow=1,Alignment=10,MarginV=200'\n    [vout]\n  \" \\\n  -map \"[vout]\" -map 1:a \\\n  -c:v libx264 -preset fast -crf 22 \\\n  -c:a aac -b:a 192k \\\n  -pix_fmt yuv420p \\\n  -shortest \\\n  \"$OUTPUT\"\n\necho \"Video generated: $OUTPUT\"\nls -lh \"$OUTPUT\""
+      },
+      "id": "run-ffmpeg",
+      "name": "Run FFmpeg (Generate Video)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [1920, 290]
+    },
+    {
+      "parameters": {
+        "command": "=#!/bin/bash\n# Append Fiverr CTA outro to the main video\n\nWORK_DIR=\"{{ $('prepare-ffmpeg').first().json.workDir }}\"\nMAIN_VIDEO=\"{{ $('prepare-ffmpeg').first().json.outputPath }}\"\nCTA_VIDEO=\"$WORK_DIR/cta_outro.mp4\"\nFINAL_VIDEO=\"$WORK_DIR/tiktok_final.mp4\"\nCONCAT_LIST=\"$WORK_DIR/concat.txt\"\n\n# Generate CTA outro slide (6 seconds, Fiverr green background)\nffmpeg -y \\\n  -f lavfi -i color=c=#1DBF73:s=1080x1920:r=30:d=6 \\\n  -f lavfi -i anullsrc=r=44100:cl=stereo:d=6 \\\n  -filter_complex \"\n    [0:v]\n    drawbox=x=200:y=400:w=680:h=680:color=#ffffff@0.15:t=fill,\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='💼':fontsize=160:x=(w-text_w)/2:y=450,\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Need a Pro':fontcolor=white:fontsize=75:x=(w-text_w)/2:y=900,\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Landing Page?':fontcolor=white:fontsize=75:x=(w-text_w)/2:y=990,\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='Contact me on Fiverr':fontcolor=#1a1a2e:fontsize=52:x=(w-text_w)/2:y=1150,\n    drawbox=x=140:y=1250:w=800:h=100:color=#1a1a2e@0.9:t=fill,\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='fiverr.com/s/6YrAmjA':fontcolor=#FFD700:fontsize=44:x=(w-text_w)/2:y=1275,\n    drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='⬆️ Link in Bio':fontcolor=#1a1a2e:fontsize=58:x=(w-text_w)/2:y=1420\n    [vout]\n  \" \\\n  -map \"[vout]\" -map 1:a \\\n  -c:v libx264 -preset fast -crf 22 \\\n  -c:a aac -b:a 128k \\\n  -pix_fmt yuv420p \\\n  \"$CTA_VIDEO\"\n\n# Concatenate main video + CTA outro\necho \"file '$MAIN_VIDEO'\" > \"$CONCAT_LIST\"\necho \"file '$CTA_VIDEO'\" >> \"$CONCAT_LIST\"\n\nffmpeg -y -f concat -safe 0 -i \"$CONCAT_LIST\" \\\n  -c:v libx264 -preset fast -crf 22 \\\n  -c:a aac -b:a 192k \\\n  -pix_fmt yuv420p \\\n  \"$FINAL_VIDEO\"\n\necho \"Final video: $FINAL_VIDEO\"\nls -lh \"$FINAL_VIDEO\"\necho \"$FINAL_VIDEO\""
+      },
+      "id": "add-fiverr-cta",
+      "name": "Add Fiverr CTA Outro",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [2160, 290]
+    },
+    {
+      "parameters": {
+        "jsCode": "const content = $('prepare-content').first().json;\nconst workDir = $('prepare-ffmpeg').first().json.workDir;\nconst finalVideoPath = `${workDir}/tiktok_final.mp4`;\n\nconst fs = require('fs');\n\n// Read the final video file\nlet videoBase64 = '';\ntry {\n  const videoBuffer = fs.readFileSync(finalVideoPath);\n  videoBase64 = videoBuffer.toString('base64');\n} catch(e) {\n  throw new Error(`Could not read video file: ${e.message}`);\n}\n\nreturn [{\n  json: {\n    title: content.title,\n    description: content.description,\n    script: content.script,\n    slot: content.slot,\n    topic: content.topic,\n    fiverrUrl: content.fiverrUrl,\n    videoPath: finalVideoPath,\n    timestamp: new Date().toISOString()\n  },\n  binary: {\n    video: {\n      data: videoBase64,\n      mimeType: 'video/mp4',\n      fileName: `tiktok_${content.slot}_${new Date().toISOString().split('T')[0]}.mp4`\n    }\n  }\n}];"
+      },
+      "id": "read-video",
+      "name": "Read Final Video",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2400, 290]
+    },
+    {
+      "parameters": {
+        "sendTo": "your@email.com",
+        "subject": "=🎬 TikTok Ready: {{ $('prepare-content').first().json.title }} ({{ $('prepare-content').first().json.slot }})",
+        "emailType": "html",
+        "message": "=<div style='font-family: Arial; max-width: 600px;'>\n<h2 style='color:#1DBF73'>🚀 Your TikTok Video is Ready!</h2>\n\n<table style='width:100%; border-collapse:collapse;'>\n<tr><td style='padding:8px; background:#f5f5f5; font-weight:bold'>📅 Slot</td><td style='padding:8px'>{{ $('prepare-content').first().json.slot }}</td></tr>\n<tr><td style='padding:8px; background:#f5f5f5; font-weight:bold'>📌 Topic</td><td style='padding:8px'>{{ $('prepare-content').first().json.topic }}</td></tr>\n<tr><td style='padding:8px; background:#f5f5f5; font-weight:bold'>🎯 Title</td><td style='padding:8px'>{{ $('prepare-content').first().json.title }}</td></tr>\n</table>\n\n<h3>📝 Script:</h3>\n<p style='background:#f9f9f9; padding:15px; border-left:4px solid #1DBF73'>{{ $('prepare-content').first().json.script }}</p>\n\n<h3>📱 TikTok Caption (copy & paste):</h3>\n<p style='background:#f0fff4; padding:15px; border:1px solid #1DBF73'>{{ $('prepare-content').first().json.description }}</p>\n\n<h3>🔗 Your Fiverr Link:</h3>\n<p><a href='https://www.fiverr.com/s/6YrAmjA' style='color:#1DBF73'>https://www.fiverr.com/s/6YrAmjA</a></p>\n\n<p style='background:#fff3cd; padding:10px; border-radius:5px'>⚠️ <strong>Action needed:</strong> Download the attached video and post it on TikTok!</p>\n</div>",
+        "options": {
+          "attachments": "video"
+        }
+      },
+      "id": "send-email",
+      "name": "Send Video via Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2640, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Optional: Save to Google Drive instead of/in addition to email\n// Connect Google Drive node after this\nconst content = $('prepare-content').first().json;\n\nconsole.log(`✅ Video pipeline completed!`);\nconsole.log(`📅 ${content.slot} video for topic: ${content.topic}`);\nconsole.log(`🎬 Title: ${content.title}`);\nconsole.log(`🔗 Fiverr: https://www.fiverr.com/s/6YrAmjA`);\n\nreturn [{\n  json: {\n    status: 'completed',\n    title: content.title,\n    slot: content.slot,\n    topic: content.topic,\n    fiverrUrl: 'https://www.fiverr.com/s/6YrAmjA',\n    completedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "done",
+      "name": "Pipeline Complete ✅",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2640, 400]
+    }
+  ],
+  "connections": {
+    "Morning Trigger (8AM)": {
+      "main": [[{ "node": "Set Context & Topic", "type": "main", "index": 0 }]]
+    },
+    "Evening Trigger (6PM)": {
+      "main": [[{ "node": "Set Context & Topic", "type": "main", "index": 0 }]]
+    },
+    "Set Context & Topic": {
+      "main": [[{ "node": "Generate Script (OpenAI)", "type": "main", "index": 0 }]]
+    },
+    "Generate Script (OpenAI)": {
+      "main": [[{ "node": "Generate Title & Hashtags", "type": "main", "index": 0 }]]
+    },
+    "Generate Title & Hashtags": {
+      "main": [[{ "node": "Prepare Full Content", "type": "main", "index": 0 }]]
+    },
+    "Prepare Full Content": {
+      "main": [[{ "node": "Generate AI Voice (ElevenLabs)", "type": "main", "index": 0 }]]
+    },
+    "Generate AI Voice (ElevenLabs)": {
+      "main": [[{ "node": "Prepare FFmpeg Files", "type": "main", "index": 0 }]]
+    },
+    "Prepare FFmpeg Files": {
+      "main": [[{ "node": "Run FFmpeg (Generate Video)", "type": "main", "index": 0 }]]
+    },
+    "Run FFmpeg (Generate Video)": {
+      "main": [[{ "node": "Add Fiverr CTA Outro", "type": "main", "index": 0 }]]
+    },
+    "Add Fiverr CTA Outro": {
+      "main": [[{ "node": "Read Final Video", "type": "main", "index": 0 }]]
+    },
+    "Read Final Video": {
+      "main": [
+        [
+          { "node": "Send Video via Email", "type": "main", "index": 0 },
+          { "node": "Pipeline Complete ✅", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    { "name": "TikTok" },
+    { "name": "FFmpeg" },
+    { "name": "Free" },
+    { "name": "Landing Pages" },
+    { "name": "Fiverr" }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "n8nVersion": "1.0.0"
+  },
+  "pinData": {}
+}
