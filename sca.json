@@ -1,0 +1,265 @@
+{
+  "name": "🐝 Universal Web Scraper — ScrapingBee (n8n Cloud Ready)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-manual-trigger",
+      "name": "▶️ Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 400]
+    },
+
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// ⚙️ CONFIGURATION — عدّل هنا فقط\n// ============================================================\nconst config = {\n\n  // 🔗 رابط الموقع المستهدف\n  targetUrl: 'https://books.toscrape.com',\n\n  // 🔑 ScrapingBee API Key — سجّل على scrapingbee.com واحصل على مفتاحك\n  scrapingBeeApiKey: 'YOUR_API_KEY_HERE',\n\n  // 🌐 هل الموقع يحتاج JavaScript؟ (true = نعم، false = لا)\n  renderJs: true,\n\n  // 🛡️ هل الموقع محمي بـ Cloudflare؟\n  premiumProxy: false,\n\n  // 📄 Pagination\n  enablePagination: true,\n  maxPages: 5,\n\n  // 🎯 CSS Selectors — عدّلها حسب الموقع\n  selectors: {\n    title:       'h3 a, h1, h2, .product-title, [itemprop=\"name\"]',\n    price:       '.price_color, .price, [itemprop=\"price\"], [class*=\"price\"]',\n    description: 'p.description, [itemprop=\"description\"], .product-description',\n    image:       'img',\n    link:        'h3 a, a.product'\n  },\n\n  // 💾 طريقة الحفظ: 'json' أو 'csv'\n  outputFormat: 'csv'\n};\n\n// حفظ الإعدادات\nconst sd = $getWorkflowStaticData('global');\nsd.config      = config;\nsd.results     = [];\nsd.log         = [];\nsd.currentPage = 1;\nsd.currentUrl  = config.targetUrl;\n\nsd.log.push(`[START] Target: ${config.targetUrl}`);\n\nreturn [{ json: { config, currentUrl: config.targetUrl, pageNum: 1 } }];\n"
+      },
+      "id": "node-config",
+      "name": "⚙️ الإعدادات",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 400]
+    },
+
+    {
+      "parameters": {
+        "jsCode": "// بناء URL طلب ScrapingBee\nconst sd = $getWorkflowStaticData('global');\nconst config = sd.config;\nconst currentUrl = sd.currentUrl || config.targetUrl;\n\nconst params = new URLSearchParams({\n  api_key:       config.scrapingBeeApiKey,\n  url:           currentUrl,\n  render_js:     config.renderJs ? 'true' : 'false',\n  premium_proxy: config.premiumProxy ? 'true' : 'false',\n  block_ads:     'true',\n  block_resources: 'false',\n  wait:          config.renderJs ? '2000' : '0'\n});\n\nconst scrapingBeeUrl = `https://app.scrapingbee.com/api/v1/?${params.toString()}`;\n\nsd.log.push(`[PAGE ${sd.currentPage}] Requesting: ${currentUrl}`);\n\nreturn [{ json: { scrapingBeeUrl, currentUrl, pageNum: sd.currentPage, config } }];\n"
+      },
+      "id": "node-build-url",
+      "name": "🔗 بناء طلب ScrapingBee",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 400]
+    },
+
+    {
+      "parameters": {
+        "url": "={{ $json.scrapingBeeUrl }}",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": { "fullResponse": true }
+          }
+        }
+      },
+      "id": "node-scrapingbee-request",
+      "name": "🐝 ScrapingBee Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [860, 400],
+      "onError": "continueErrorOutput",
+      "notes": "يرسل الطلب لـ ScrapingBee ويرجع HTML المعالج"
+    },
+
+    {
+      "parameters": {
+        "jsCode": "// فحص الاستجابة من ScrapingBee\nconst sd  = $getWorkflowStaticData('global');\nconst item = $input.item.json;\n\nconst statusCode = item.statusCode || 200;\nconst body = typeof item.body === 'string' ? item.body : JSON.stringify(item.body || '');\n\n// رصيد ScrapingBee المتبقي\nconst creditsUsed      = item.headers?.['spb-initial-status-code'] || 'N/A';\nconst initialStatus    = item.headers?.['spb-initial-status-code'] || statusCode;\n\nlet status = 'ok';\nlet errorMsg = null;\n\nif (statusCode === 401) {\n  status = 'error'; errorMsg = 'API Key غلط أو منتهي';\n} else if (statusCode === 429) {\n  status = 'error'; errorMsg = 'تجاوزت حد الطلبات — انتظر قليلاً';\n} else if (statusCode === 500) {\n  status = 'error'; errorMsg = 'خطأ في ScrapingBee';\n} else if (!body || body.length < 100) {\n  status = 'warn'; errorMsg = 'الصفحة فارغة أو محظورة';\n}\n\nsd.log.push(`[RESPONSE] Status=${statusCode} | BodyLen=${body.length} | ${status}`);\n\nreturn [{ json: { status, errorMsg, statusCode, body, pageNum: sd.currentPage, config: sd.config } }];\n"
+      },
+      "id": "node-check-response",
+      "name": "✅ فحص الاستجابة",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1080, 400]
+    },
+
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "cond-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "error",
+              "operator": { "type": "string", "operation": "notEquals" }
+            }
+          ]
+        }
+      },
+      "id": "node-error-gate",
+      "name": "🚦 نجح أم فشل؟",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1300, 400]
+    },
+
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// 🧲 استخراج البيانات من HTML\n// ============================================================\nconst sd     = $getWorkflowStaticData('global');\nconst config = sd.config;\nconst body   = $input.item.json.body || '';\nconst pageNum = sd.currentPage;\n\n// --- helpers ---\nfunction extractByClass(html, hint) {\n  const results = [];\n  // class selector\n  const classM = hint.match(/\\.([\\w_-]+)/);\n  const tagM   = hint.match(/^([a-z][a-z0-9]*)/i);\n  const attrM  = hint.match(/\\[itemprop=[\"']([^\"']+)[\"']/);\n\n  let re;\n  if (attrM) {\n    re = new RegExp(`itemprop=[\"']${attrM[1]}[\"'][^>]*>([^<]{1,400})`, 'gi');\n  } else if (classM) {\n    re = new RegExp(`class=[\"'][^\"']*${classM[1]}[^\"']*[\"'][^>]*>\\\\s*([^<]{1,400})`, 'gi');\n  } else if (tagM) {\n    re = new RegExp(`<${tagM[1]}[^>]*>([^<]{1,400})<\\/${tagM[1]}>`, 'gi');\n  } else {\n    return [];\n  }\n  let m;\n  while ((m = re.exec(html)) !== null) {\n    const t = m[1].replace(/\\s+/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim();\n    if (t.length > 1) results.push(t);\n  }\n  return [...new Set(results)];\n}\n\nfunction extractImages(html, baseUrl) {\n  const imgs = [];\n  const re = /<img[^>]+(?:src|data-src)=[\"']([^\"']+)[\"']/gi;\n  let m;\n  while ((m = re.exec(html)) !== null) {\n    try { imgs.push(new URL(m[1], baseUrl).href); } catch { imgs.push(m[1]); }\n  }\n  return [...new Set(imgs)];\n}\n\nfunction extractLinks(html, baseUrl) {\n  const links = [];\n  const re = /<a[^>]+href=[\"']([^\"'#][^\"']*)[\"']/gi;\n  let m;\n  while ((m = re.exec(html)) !== null) {\n    try { links.push(new URL(m[1], baseUrl).href); } catch {}\n  }\n  return [...new Set(links)];\n}\n\nfunction extractPrices(html, hint) {\n  const bySelector = extractByClass(html, hint);\n  if (bySelector.length) return bySelector;\n  const re = /[\\$\\€\\£][\\d,]+(?:\\.\\d{2})?|[\\d,]+(?:\\.\\d{2})?\\s*(?:USD|EUR|GBP)/gi;\n  return [...new Set((html.match(re)||[]).map(s=>s.trim()))];\n}\n\nconst currentUrl = sd.currentUrl || config.targetUrl;\nconst sel = config.selectors;\n\nconst pageData = {\n  url:          currentUrl,\n  page:         pageNum,\n  scrapedAt:    new Date().toISOString(),\n  titles:       extractByClass(body, sel.title),\n  prices:       extractPrices(body, sel.price),\n  descriptions: extractByClass(body, sel.description),\n  images:       extractImages(body, currentUrl),\n  links:        extractLinks(body, currentUrl)\n};\n\nsd.results.push(pageData);\nsd.log.push(`[EXTRACT] Page ${pageNum} | Titles:${pageData.titles.length} Prices:${pageData.prices.length} Images:${pageData.images.length}`);\n\n// --- كشف الصفحة التالية ---\nlet nextUrl = null;\nif (config.enablePagination && sd.currentPage < config.maxPages) {\n  const nextRe = /href=[\"']([^\"']+)[\"'][^>]*[^>]*>\\s*(?:next|التالي|›|»|Next)/gi;\n  const altRe  = /rel=[\"']next[\"'][^>]*href=[\"']([^\"']+)[\"']/i;\n  let nm = nextRe.exec(body) || altRe.exec(body);\n  if (nm) {\n    try { nextUrl = new URL(nm[1], currentUrl).href; } catch {}\n  }\n  // للمواقع ذات ?page=N\n  if (!nextUrl) {\n    const urlObj = new URL(currentUrl);\n    const pageParam = urlObj.searchParams.get('page');\n    if (pageParam) {\n      urlObj.searchParams.set('page', parseInt(pageParam)+1);\n      nextUrl = urlObj.href;\n    }\n  }\n}\n\nconst hasNext = !!nextUrl;\nif (hasNext) { sd.currentPage++; sd.currentUrl = nextUrl; }\n\nreturn [{ json: { pageData, hasNext, nextUrl, pageNum, config } }];\n"
+      },
+      "id": "node-extract",
+      "name": "🧲 استخراج البيانات",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1520, 300]
+    },
+
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "cond-next",
+              "leftValue": "={{ $json.hasNext }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ]
+        }
+      },
+      "id": "node-has-next",
+      "name": "📄 في صفحة تالية؟",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1740, 300]
+    },
+
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "seconds"
+      },
+      "id": "node-wait",
+      "name": "⏱️ انتظار 2 ثانية",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1960, 200],
+      "notes": "تأخير礼貌 بين الصفحات لتجنب الحظر"
+    },
+
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// 🧹 تنظيف وتوحيد البيانات\n// ============================================================\nconst sd = $getWorkflowStaticData('global');\nconst allPages = sd.results || [];\n\nfunction cleanText(s) {\n  return (s||'').replace(/\\s+/g,' ').replace(/[\\u200B-\\u200D\\uFEFF]/g,'').trim();\n}\nfunction normalisePrice(s) {\n  const m = (s||'').match(/[\\d,]+(?:\\.\\d{1,2})/);\n  return m ? parseFloat(m[0].replace(/,/g,'')) : null;\n}\n\n// تسطيح كل البيانات في صفوف\nconst flatRows = [];\nallPages.forEach(page => {\n  const maxLen = Math.max(\n    page.titles.length,\n    page.prices.length,\n    page.descriptions.length,\n    1\n  );\n  for (let i = 0; i < maxLen; i++) {\n    flatRows.push({\n      '#':           flatRows.length + 1,\n      'الرابط':      page.url,\n      'الصفحة':      page.page,\n      'وقت_السحب':   page.scrapedAt,\n      'العنوان':     cleanText(page.titles[i] || ''),\n      'السعر_نص':    cleanText(page.prices[i] || ''),\n      'السعر_رقم':   normalisePrice(page.prices[i]),\n      'الوصف':       cleanText(page.descriptions[i] || ''),\n      'الصورة':      page.images[i] || '',\n      'الرابط_item': page.links[i]  || ''\n    });\n  }\n});\n\nsd.flatRows = flatRows;\nsd.log.push(`[NORMALISE] إجمالي الصفوف: ${flatRows.length} من ${allPages.length} صفحة`);\n\nreturn [{ json: { flatRows, summary: { pages: allPages.length, rows: flatRows.length }, config: sd.config, log: sd.log } }];\n"
+      },
+      "id": "node-normalise",
+      "name": "🧹 تنظيف البيانات",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1960, 420]
+    },
+
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "cond-csv",
+              "leftValue": "={{ $json.config.outputFormat }}",
+              "rightValue": "csv",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "node-output-route",
+      "name": "💾 JSON أم CSV؟",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2180, 420]
+    },
+
+    {
+      "parameters": {
+        "jsCode": "// إنشاء ملف CSV\nconst sd   = $getWorkflowStaticData('global');\nconst rows = sd.flatRows || [];\nconst ts   = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');\n\nif (!rows.length) return [{ json: { error: 'لا توجد بيانات' } }];\n\nconst headers = Object.keys(rows[0]);\nconst esc = v => {\n  const s = String(v ?? '');\n  return /[,\"\\n]/.test(s) ? `\"${s.replace(/\"/g,'\"\"')}\"` : s;\n};\n\nconst csv = [\n  headers.map(esc).join(','),\n  ...rows.map(r => headers.map(h => esc(r[h])).join(','))\n].join('\\n');\n\nreturn [{\n  json: { fileName: `scrape_${ts}.csv`, rowCount: rows.length },\n  binary: {\n    data: {\n      data:     Buffer.from('\\uFEFF' + csv).toString('base64'),\n      mimeType: 'text/csv',\n      fileName: `scrape_${ts}.csv`\n    }\n  }\n}];\n"
+      },
+      "id": "node-csv",
+      "name": "📊 تصدير CSV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2400, 320]
+    },
+
+    {
+      "parameters": {
+        "jsCode": "// إنشاء ملف JSON\nconst sd  = $getWorkflowStaticData('global');\nconst ts  = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');\n\nconst output = {\n  metadata: {\n    generatedAt:  new Date().toISOString(),\n    source:       sd.config?.targetUrl,\n    pagesScraped: (sd.results||[]).length,\n    totalRows:    (sd.flatRows||[]).length,\n    tool:         'ScrapingBee + n8n Cloud'\n  },\n  data: sd.flatRows || []\n};\n\nreturn [{\n  json: { fileName: `scrape_${ts}.json`, rowCount: output.data.length },\n  binary: {\n    data: {\n      data:     Buffer.from(JSON.stringify(output, null, 2)).toString('base64'),\n      mimeType: 'application/json',\n      fileName: `scrape_${ts}.json`\n    }\n  }\n}];\n"
+      },
+      "id": "node-json",
+      "name": "📦 تصدير JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2400, 520]
+    },
+
+    {
+      "parameters": {
+        "jsCode": "// ملخص نهائي\nconst sd = $getWorkflowStaticData('global');\nconst summary = {\n  '✅ اكتمل':       true,\n  'الموقع':          sd.config?.targetUrl,\n  'الصفحات':         (sd.results||[]).length,\n  'إجمالي_الصفوف':   (sd.flatRows||[]).length,\n  'الأخطاء':         (sd.errors||[]).length,\n  'تاريخ_الانتهاء':  new Date().toISOString(),\n  'سجل_العمليات':    sd.log\n};\nconsole.log('=== ملخص الـ Scraper ===');\nconsole.log(JSON.stringify(summary, null, 2));\nreturn [{ json: summary }];\n"
+      },
+      "id": "node-summary",
+      "name": "📋 الملخص النهائي",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2620, 420]
+    },
+
+    {
+      "parameters": {
+        "jsCode": "// معالجة الأخطاء\nconst sd  = $getWorkflowStaticData('global');\nconst err = $input.item.json;\nsd.errors = sd.errors || [];\nsd.errors.push({ time: new Date().toISOString(), details: err });\nsd.log.push(`[ERROR] ${JSON.stringify(err)}`);\nconsole.error('[Scraper Error]', JSON.stringify(err));\nreturn [{ json: { status: 'error', message: err.errorMsg || 'خطأ غير معروف', details: err, log: sd.log } }];\n"
+      },
+      "id": "node-error",
+      "name": "🚨 معالجة الأخطاء",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1520, 560]
+    }
+  ],
+
+  "connections": {
+    "▶️ Manual Trigger": {
+      "main": [[{ "node": "⚙️ الإعدادات", "type": "main", "index": 0 }]]
+    },
+    "⚙️ الإعدادات": {
+      "main": [[{ "node": "🔗 بناء طلب ScrapingBee", "type": "main", "index": 0 }]]
+    },
+    "🔗 بناء طلب ScrapingBee": {
+      "main": [[{ "node": "🐝 ScrapingBee Request", "type": "main", "index": 0 }]]
+    },
+    "🐝 ScrapingBee Request": {
+      "main": [[{ "node": "✅ فحص الاستجابة", "type": "main", "index": 0 }]]
+    },
+    "✅ فحص الاستجابة": {
+      "main": [[{ "node": "🚦 نجح أم فشل؟", "type": "main", "index": 0 }]]
+    },
+    "🚦 نجح أم فشل؟": {
+      "main": [
+        [{ "node": "🧲 استخراج البيانات", "type": "main", "index": 0 }],
+        [{ "node": "🚨 معالجة الأخطاء",    "type": "main", "index": 0 }]
+      ]
+    },
+    "🧲 استخراج البيانات": {
+      "main": [[{ "node": "📄 في صفحة تالية؟", "type": "main", "index": 0 }]]
+    },
+    "📄 في صفحة تالية؟": {
+      "main": [
+        [{ "node": "⏱️ انتظار 2 ثانية", "type": "main", "index": 0 }],
+        [{ "node": "🧹 تنظيف البيانات",  "type": "main", "index": 0 }]
+      ]
+    },
+    "⏱️ انتظار 2 ثانية": {
+      "main": [[{ "node": "🔗 بناء طلب ScrapingBee", "type": "main", "index": 0 }]]
+    },
+    "🧹 تنظيف البيانات": {
+      "main": [[{ "node": "💾 JSON أم CSV؟", "type": "main", "index": 0 }]]
+    },
+    "💾 JSON أم CSV؟": {
+      "main": [
+        [{ "node": "📊 تصدير CSV",  "type": "main", "index": 0 }],
+        [{ "node": "📦 تصدير JSON", "type": "main", "index": 0 }]
+      ]
+    },
+    "📊 تصدير CSV":  { "main": [[{ "node": "📋 الملخص النهائي", "type": "main", "index": 0 }]] },
+    "📦 تصدير JSON": { "main": [[{ "node": "📋 الملخص النهائي", "type": "main", "index": 0 }]] }
+  },
+
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "timezone": "UTC"
+  },
+
+  "tags": ["scraping", "scrapingbee", "n8n-cloud", "arabic"],
+  "meta": {
+    "description": "Universal web scraper for n8n Cloud using ScrapingBee API. No Puppeteer needed. Supports JS rendering, Cloudflare bypass, pagination, CSV/JSON export."
+  }
+}
