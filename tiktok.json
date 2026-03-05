@@ -1,0 +1,375 @@
+{
+  "name": "TikTok Landing Page - Shotstack FREE (n8n Cloud)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "morning-trigger",
+      "name": "Morning Trigger (8AM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 200]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * *"
+            }
+          ]
+        }
+      },
+      "id": "evening-trigger",
+      "name": "Evening Trigger (6PM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst hour = now.getHours();\nconst slot = hour < 12 ? 'morning' : 'evening';\n\nconst topics = [\n  'Landing Page importance',\n  'Conversion optimization',\n  'Copywriting tips',\n  'Common mistakes',\n  'Success stories'\n];\n\nconst dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);\nconst topic = topics[dayOfYear % topics.length];\n\nreturn [{ json: { slot, topic, timestamp: now.toISOString() } }];"
+      },
+      "id": "set-context",
+      "name": "Set Context & Topic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 290]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a TikTok content creator expert specializing in digital marketing and landing pages. You create viral, engaging short-form video scripts. Always write in English. Keep scripts punchy, conversational, and value-packed."
+            },
+            {
+              "role": "user",
+              "content": "=Create a 60-second TikTok video script about: {{ $json.topic }}\n\nThis is the {{ $json.slot }} post.\n\nRequirements:\n- Hook in the first 3 seconds\n- Deliver 3-4 actionable tips\n- Conversational, energetic tone\n- Exactly 130-160 words (reads in ~60 seconds)\n- End naturally before CTA\n- Return ONLY the script text, no stage directions\n\nTopics context:\n- Landing Page importance: Why every business NEEDS a great landing page\n- Conversion optimization: How to turn visitors into customers\n- Copywriting tips: Words that make people buy\n- Common mistakes: Landing page errors killing your sales\n- Success stories: Real results from optimized landing pages"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.8,
+          "maxTokens": 400
+        }
+      },
+      "id": "generate-script",
+      "name": "Generate Script (OpenAI)",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.3,
+      "position": [720, 290]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a creative director. Return ONLY valid JSON, no markdown, no backticks, no extra text."
+            },
+            {
+              "role": "user",
+              "content": "=Based on this script, generate TikTok metadata.\n\nScript:\n{{ $json.message.content }}\n\nReturn ONLY this JSON (no markdown):\n{\"title\": \"max 30 chars catchy title\", \"description\": \"engaging description max 120 chars\", \"hashtags\": \"#LandingPage #Fiverr #WebDesign #ConversionRate #DigitalMarketing\"}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 200
+        }
+      },
+      "id": "generate-metadata",
+      "name": "Generate Title & Hashtags",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.3,
+      "position": [960, 290]
+    },
+    {
+      "parameters": {
+        "jsCode": "const scriptText = $('generate-script').first().json.message.content;\nconst metaRaw = $('generate-metadata').first().json.message.content;\n\nlet meta;\ntry {\n  const cleaned = metaRaw.replace(/```json|```/g, '').trim();\n  meta = JSON.parse(cleaned);\n} catch(e) {\n  meta = {\n    title: 'Landing Page Tips',\n    description: 'Boost your conversions today!',\n    hashtags: '#LandingPage #Fiverr #WebDesign #ConversionRate'\n  };\n}\n\nconst context = $('set-context').first().json;\nconst ctaText = 'Need a professional Landing Page? Contact me on Fiverr — link in bio!';\nconst fullScript = scriptText + ' ' + ctaText;\n\n// Split script into chunks of ~8 words for subtitle display\nconst words = scriptText.split(' ');\nconst chunkSize = 8;\nconst chunks = [];\nfor (let i = 0; i < words.length; i += chunkSize) {\n  chunks.push(words.slice(i, i + chunkSize).join(' '));\n}\n\nreturn [{\n  json: {\n    script: scriptText,\n    fullScript: fullScript,\n    scriptChunks: chunks,\n    ctaText: ctaText,\n    title: meta.title,\n    description: meta.description + ' ' + meta.hashtags,\n    hashtags: meta.hashtags,\n    slot: context.slot,\n    topic: context.topic,\n    timestamp: context.timestamp,\n    fiverrUrl: 'https://www.fiverr.com/s/6YrAmjA'\n  }\n}];"
+      },
+      "id": "prepare-content",
+      "name": "Prepare Full Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 290]
+    },
+    {
+      "parameters": {
+        "url": "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "xi-api-key",
+              "value": "YOUR_ELEVENLABS_API_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "audio/mpeg"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \"{{ $json.fullScript }}\",\n  \"model_id\": \"eleven_monolingual_v1\",\n  \"voice_settings\": {\n    \"stability\": 0.5,\n    \"similarity_boost\": 0.75,\n    \"style\": 0.35,\n    \"use_speaker_boost\": true\n  }\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "generate-voice",
+      "name": "Generate AI Voice (ElevenLabs)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1440, 290]
+    },
+    {
+      "parameters": {
+        "url": "https://api.cloudinary.com/v1_1/YOUR_CLOUDINARY_CLOUD_NAME/raw/upload",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "file",
+              "value": "={{ $binary.data }}"
+            },
+            {
+              "name": "upload_preset",
+              "value": "YOUR_CLOUDINARY_UPLOAD_PRESET"
+            },
+            {
+              "name": "resource_type",
+              "value": "raw"
+            },
+            {
+              "name": "public_id",
+              "value": "=tiktok_voice_{{ $('prepare-content').first().json.timestamp }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "upload-audio",
+      "name": "Upload Audio to Cloudinary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1680, 290]
+    },
+    {
+      "parameters": {
+        "jsCode": "const content = $('prepare-content').first().json;\nconst audioUrl = $('upload-audio').first().json.secure_url;\nconst chunks = content.scriptChunks;\nconst wordsPerSec = 2.5;\nconst chunkSize = 8;\n\n// Build Shotstack timeline clips for text\nconst textClips = chunks.map((chunk, i) => {\n  const start = (i * chunkSize) / wordsPerSec;\n  const length = chunkSize / wordsPerSec;\n  return {\n    asset: {\n      type: 'html',\n      html: `<p style=\"font-family: Montserrat, sans-serif; font-size: 52px; font-weight: 800; color: #ffffff; text-align: center; text-shadow: 3px 3px 6px rgba(0,0,0,0.8); padding: 20px; line-height: 1.4;\">${chunk}</p>`,\n      width: 1000,\n      height: 300\n    },\n    start: parseFloat(start.toFixed(2)),\n    length: parseFloat((length + 0.2).toFixed(2)),\n    position: 'center',\n    offset: { x: 0, y: 0 }\n  };\n});\n\nconst scriptDuration = chunks.length * chunkSize / wordsPerSec;\n\n// Build full Shotstack payload\nconst shotstackPayload = {\n  timeline: {\n    soundtrack: {\n      src: audioUrl,\n      effect: 'fadeOut'\n    },\n    background: '#1a1a2e',\n    tracks: [\n      {\n        // Track 1: Topic badge (top)\n        clips: [\n          {\n            asset: {\n              type: 'html',\n              html: `<div style=\"background: #1DBF73; padding: 18px 40px; border-radius: 50px; font-family: Montserrat, sans-serif; font-size: 36px; font-weight: 800; color: white; letter-spacing: 1px;\">🚀 LANDING PAGE TIPS</div>`,\n              width: 900,\n              height: 100\n            },\n            start: 0,\n            length: scriptDuration,\n            position: 'top',\n            offset: { x: 0, y: -0.38 }\n          }\n        ]\n      },\n      {\n        // Track 2: Script text subtitles\n        clips: textClips\n      },\n      {\n        // Track 3: CTA Outro slide\n        clips: [\n          {\n            asset: {\n              type: 'html',\n              html: `<div style=\"background: #1DBF73; width: 1080px; height: 1920px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: Montserrat, sans-serif;\">\n                <div style=\"font-size: 120px; margin-bottom: 30px;\">💼</div>\n                <p style=\"font-size: 72px; font-weight: 900; color: white; text-align: center; margin: 0 40px;\">Need a Pro Landing Page?</p>\n                <p style=\"font-size: 52px; color: #1a1a2e; font-weight: 600; margin-top: 30px;\">Contact me on Fiverr</p>\n                <div style=\"background: #1a1a2e; padding: 20px 50px; border-radius: 20px; margin-top: 25px;\">\n                  <p style=\"font-size: 44px; font-weight: 800; color: #FFD700; margin: 0;\">fiverr.com/s/6YrAmjA</p>\n                </div>\n                <p style=\"font-size: 58px; font-weight: 800; color: #1a1a2e; margin-top: 35px;\">⬆️ Link in Bio</p>\n              </div>`,\n              width: 1080,\n              height: 1920\n            },\n            start: parseFloat(scriptDuration.toFixed(2)),\n            length: 6,\n            position: 'center'\n          }\n        ]\n      }\n    ]\n  },\n  output: {\n    format: 'mp4',\n    resolution: 'hd',\n    aspectRatio: '9:16',\n    size: {\n      width: 1080,\n      height: 1920\n    },\n    fps: 30\n  }\n};\n\nreturn [{\n  json: {\n    shotstackPayload: shotstackPayload,\n    title: content.title,\n    description: content.description,\n    script: content.script,\n    slot: content.slot,\n    topic: content.topic,\n    fiverrUrl: content.fiverrUrl,\n    scriptDuration: scriptDuration\n  }\n}];"
+      },
+      "id": "build-shotstack-payload",
+      "name": "Build Shotstack Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1920, 290]
+    },
+    {
+      "parameters": {
+        "url": "https://api.shotstack.io/stage/render",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "YOUR_SHOTSTACK_API_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.shotstackPayload) }}",
+        "options": {}
+      },
+      "id": "submit-render",
+      "name": "Submit Render (Shotstack)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2160, 290]
+    },
+    {
+      "parameters": {
+        "amount": 90,
+        "unit": "seconds"
+      },
+      "id": "wait-render",
+      "name": "Wait 90 Seconds",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2400, 290]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.shotstack.io/stage/render/{{ $('submit-render').first().json.response.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "YOUR_SHOTSTACK_API_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "check-render",
+      "name": "Check Render Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2640, 290]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "done-check",
+              "leftValue": "={{ $json.response.status }}",
+              "rightValue": "done",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "is-done",
+      "name": "Video Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2880, 290]
+    },
+    {
+      "parameters": {
+        "sendTo": "YOUR_EMAIL@gmail.com",
+        "subject": "=🎬 TikTok Ready: {{ $('prepare-content').first().json.title }} ({{ $('prepare-content').first().json.slot }})",
+        "emailType": "html",
+        "message": "=<div style='font-family: Arial; max-width: 600px; padding: 20px;'>\n\n<div style='background: #1DBF73; padding: 20px; border-radius: 10px; text-align: center;'>\n  <h1 style='color: white; margin: 0;'>🚀 Your TikTok Video is Ready!</h1>\n</div>\n\n<br>\n\n<table style='width:100%; border-collapse:collapse; border: 1px solid #eee;'>\n  <tr><td style='padding:12px; background:#f9f9f9; font-weight:bold; width:30%'>📅 Slot</td><td style='padding:12px'>{{ $('prepare-content').first().json.slot }}</td></tr>\n  <tr><td style='padding:12px; background:#f9f9f9; font-weight:bold'>📌 Topic</td><td style='padding:12px'>{{ $('prepare-content').first().json.topic }}</td></tr>\n  <tr><td style='padding:12px; background:#f9f9f9; font-weight:bold'>🎯 Title</td><td style='padding:12px'>{{ $('prepare-content').first().json.title }}</td></tr>\n</table>\n\n<br>\n\n<h3 style='color:#1DBF73'>📝 Script:</h3>\n<div style='background:#f9f9f9; padding:15px; border-left:4px solid #1DBF73; border-radius:4px'>\n  {{ $('prepare-content').first().json.script }}\n</div>\n\n<br>\n\n<h3 style='color:#1DBF73'>📱 TikTok Caption (copy & paste):</h3>\n<div style='background:#f0fff4; padding:15px; border:2px solid #1DBF73; border-radius:8px; font-size:14px;'>\n  {{ $('prepare-content').first().json.description }}\n</div>\n\n<br>\n\n<h3 style='color:#1DBF73'>🎬 Download Your Video:</h3>\n<div style='text-align:center; padding: 20px;'>\n  <a href='{{ $('check-render').first().json.response.url }}' \n     style='background:#1DBF73; color:white; padding:15px 40px; border-radius:25px; text-decoration:none; font-size:18px; font-weight:bold;'>\n    ⬇️ Download MP4 Video\n  </a>\n</div>\n\n<br>\n\n<div style='background:#fff3cd; padding:15px; border-radius:8px; border:1px solid #ffc107;'>\n  <strong>⚠️ Action Required:</strong><br>\n  1. Download the video above<br>\n  2. Post on TikTok<br>\n  3. Add your Fiverr link in bio: <strong>fiverr.com/s/6YrAmjA</strong>\n</div>\n\n</div>",
+        "options": {}
+      },
+      "id": "send-email",
+      "name": "Send Email with Video Link",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [3120, 200]
+    },
+    {
+      "parameters": {
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "id": "wait-retry",
+      "name": "Wait 30s & Retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [3120, 400]
+    }
+  ],
+  "connections": {
+    "Morning Trigger (8AM)": {
+      "main": [[{ "node": "Set Context & Topic", "type": "main", "index": 0 }]]
+    },
+    "Evening Trigger (6PM)": {
+      "main": [[{ "node": "Set Context & Topic", "type": "main", "index": 0 }]]
+    },
+    "Set Context & Topic": {
+      "main": [[{ "node": "Generate Script (OpenAI)", "type": "main", "index": 0 }]]
+    },
+    "Generate Script (OpenAI)": {
+      "main": [[{ "node": "Generate Title & Hashtags", "type": "main", "index": 0 }]]
+    },
+    "Generate Title & Hashtags": {
+      "main": [[{ "node": "Prepare Full Content", "type": "main", "index": 0 }]]
+    },
+    "Prepare Full Content": {
+      "main": [[{ "node": "Generate AI Voice (ElevenLabs)", "type": "main", "index": 0 }]]
+    },
+    "Generate AI Voice (ElevenLabs)": {
+      "main": [[{ "node": "Upload Audio to Cloudinary", "type": "main", "index": 0 }]]
+    },
+    "Upload Audio to Cloudinary": {
+      "main": [[{ "node": "Build Shotstack Payload", "type": "main", "index": 0 }]]
+    },
+    "Build Shotstack Payload": {
+      "main": [[{ "node": "Submit Render (Shotstack)", "type": "main", "index": 0 }]]
+    },
+    "Submit Render (Shotstack)": {
+      "main": [[{ "node": "Wait 90 Seconds", "type": "main", "index": 0 }]]
+    },
+    "Wait 90 Seconds": {
+      "main": [[{ "node": "Check Render Status", "type": "main", "index": 0 }]]
+    },
+    "Check Render Status": {
+      "main": [[{ "node": "Video Ready?", "type": "main", "index": 0 }]]
+    },
+    "Video Ready?": {
+      "main": [
+        [{ "node": "Send Email with Video Link", "type": "main", "index": 0 }],
+        [{ "node": "Wait 30s & Retry", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait 30s & Retry": {
+      "main": [[{ "node": "Check Render Status", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    { "name": "TikTok" },
+    { "name": "Shotstack" },
+    { "name": "n8n Cloud" },
+    { "name": "Landing Pages" },
+    { "name": "Fiverr" }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "n8nVersion": "1.0.0"
+  },
+  "pinData": {}
+}
